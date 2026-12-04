@@ -1,0 +1,73 @@
+
+CHIP CPU {
+    IN inM[16], instruction[16], reset;
+    OUT outM[16], writeM, addressM[15], pc[15];
+
+    PARTS:
+    // Decode instruction
+    Not(in=instruction[15], out=aInstruction);
+
+    // A register
+    And(a=instruction[15], b=instruction[5], out=loadAFromC);
+    Or(a=aInstruction, b=loadAFromC, out=loadA);
+
+    Mux16(a=instruction, b=aluOut, sel=instruction[15], out=aIn);
+    ARegister(in=aIn, load=loadA, out=aOut);
+
+    // D register
+    And(a=instruction[15], b=instruction[4], out=loadD);
+    DRegister(in=aluOut, load=loadD, out=dOut);
+
+    // ALU input selection
+    Mux16(a=aOut, b=inM, sel=instruction[12], out=yIn);
+
+    ALU(
+        x=dOut, y=yIn,
+        zx=instruction[11], nx=instruction[10],
+        zy=instruction[9], ny=instruction[8],
+        f=instruction[7], no=instruction[6],
+        out=aluOut, zr=zr, ng=ng
+    );
+
+    // Memory output
+    And(a=instruction[15], b=instruction[3], out=writeM);
+    Or16(a=aluOut, b=false, out=outM);
+    Or16(a=aOut, b=false, out[0..14]=addressM);
+
+    // Jump conditions
+    Not(in=zr, out=notZr);
+    Not(in=ng, out=notNg);
+    And(a=notNg, b=notZr, out=positive);
+    Or(a=positive, b=zr, out=nonNegative);
+    Or(a=ng, b=zr, out=nonPositive);
+
+    And(a=instruction[0], b=positive, out=jGT);
+    And(a=instruction[1], b=zr, out=jEQ);
+    And(a=instruction[2], b=nonNegative, out=jGE);
+    And(a=instruction[2], b=ng, out=jLT);
+    And(a=instruction[1], b=notZr, out=jNE);
+    And(a=instruction[0], b=nonPositive, out=jLE);
+
+    Or(a=instruction[0], b=instruction[1], out=j12);
+    Or(a=j12, b=instruction[2], out=j123);
+
+    // Correct jump decoding
+    And(a=instruction[0], b=positive, out=jumpGT);
+    And(a=instruction[1], b=zr, out=jumpEQ);
+    And(a=instruction[2], b=nonNegative, out=jumpGE);
+    And(a=instruction[2], b=ng, out=jumpLT);
+    And(a=instruction[1], b=notZr, out=jumpNE);
+    And(a=instruction[0], b=nonPositive, out=jumpLE);
+
+    // Jump bits: j1=instruction[0], j2=instruction[1], j3=instruction[2]
+    Or(a=jumpGT, b=jumpEQ, out=jump1);
+    Or(a=jump1, b=jumpGE, out=jump2);
+    Or(a=jump2, b=jumpLT, out=jump3);
+    Or(a=jump3, b=jumpNE, out=jump4);
+    Or(a=jump4, b=jumpLE, out=jump5);
+
+    And(a=instruction[15], b=jump5, out=pcLoad);
+
+    PC(in=aOut, load=pcLoad, inc=true, reset=reset, out=pcOut);
+    Or16(a=pcOut, b=false, out[0..14]=pc);
+}
